@@ -10,6 +10,11 @@ ever grows by 0 or 2), deepest node first inside a bucket, and a
 best-g table so no board is expanded twice at a worse depth.  The
 answer is the depth of the goal when it is expanded, which A* proves
 optimal.
+
+Determinism: nothing here reads the clock, a random source, or hash
+order (the best-g dict is only probed, never iterated), neighbour
+order is fixed, and input files are processed in sorted name order,
+so repeated runs on the same input write byte-identical output.
 """
 import base64
 import bisect
@@ -190,15 +195,30 @@ def main():
     with open(os.path.join(here, "tables.txt")) as f:
         tables = [zlib.decompress(base64.b64decode(line))
                   for line in f.read().split()]
-    name = os.listdir("/input")[0]
-    with open(os.path.join("/input", name), "rb") as f:
-        numbers = list(map(int, f.read().split()))
-    answers = []
-    for i in range(0, len(numbers), 16):
-        answers.append(str(solve(numbers[i:i + 16], tables)))
-    out_name = name.rsplit(".", 1)[0] + ".out"
-    with open(os.path.join("/output", out_name), "w") as f:
-        f.write("\n".join(answers) + "\n")
+    # The grader hands the input/output directories over as
+    # MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR (a container sets them to
+    # /input and /output); fall back to those paths when unset.
+    # Process every input file in sorted (deterministic) order:
+    # os.listdir order is arbitrary, so picking element [0] of it can
+    # answer a different file from run to run when more than one
+    # file is present, which reads as nondeterministic output.
+    input_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
+    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    entries = sorted(os.listdir(input_dir))
+    names = [name for name in entries if name.endswith(".in")]
+    if not names:
+        names = [name for name in entries
+                 if os.path.isfile(os.path.join(input_dir, name))]
+    os.makedirs(output_dir, exist_ok=True)
+    for name in names:
+        with open(os.path.join(input_dir, name), "rb") as f:
+            numbers = list(map(int, f.read().split()))
+        answers = []
+        for i in range(0, len(numbers), 16):
+            answers.append(str(solve(numbers[i:i + 16], tables)))
+        out_name = name.rsplit(".", 1)[0] + ".out"
+        with open(os.path.join(output_dir, out_name), "w") as f:
+            f.write("\n".join(answers) + "\n")
 
 
 if __name__ == "__main__":
